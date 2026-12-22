@@ -1,0 +1,6 @@
+tenants:
+  - id: org_demo
+    name: Demo Org
+    plan: pro
+    enabled: true
+    owners: [demo@example.com]

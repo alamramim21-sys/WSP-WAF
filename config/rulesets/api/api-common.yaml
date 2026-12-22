@@ -1,0 +1,75 @@
+# Managed Ruleset: API Protection
+rules:
+  - id: API-GRAPHQL-INTROSPECTION
+    msg: "GraphQL introspection query"
+    severity: HIGH
+    score: 8
+    phase: request_body
+    expression: "body contains __schema or body contains __type"
+    paranoia: 1
+    tags: [api, graphql]
+
+  - id: API-GRAPHQL-DEPTH
+    msg: "Possible GraphQL deep nesting"
+    severity: HIGH
+    score: 6
+    phase: request_body
+    expression: "body contains { and body regex (\\{[^{}]*){6,}"
+    paranoia: 2
+    tags: [api, graphql, dos]
+
+  - id: API-METHOD-OVERRIDE
+    msg: "HTTP method override attempt"
+    severity: MEDIUM
+    score: 3
+    phase: request_headers
+    expression: "header:x-http-method-override exists or header:x-method-override exists"
+    paranoia: 1
+    tags: [api, method]
+
+  - id: API-JSON-BOMB
+    msg: "Possible JSON bomb / deep nesting"
+    severity: HIGH
+    score: 6
+    phase: request_body
+    expression: "header:content-type contains application/json and body regex (\\{[^{}]*){8,}"
+    paranoia: 2
+    tags: [api, dos]
+
+  - id: API-MASS-ASSIGNMENT
+    msg: "Possible mass-assignment markers"
+    severity: MEDIUM
+    score: 3
+    phase: request_body
+    targets: [body]
+    pattern: '"(?:is_?admin|admin)"\s*:\s*true|"role"\s*:\s*"admin"'
+    paranoia: 2
+    tags: [api, mass-assignment]
+
+  - id: API-NOSQL-BODY
+    msg: "NoSQL operator in API body"
+    severity: HIGH
+    score: 7
+    phase: request_body
+    expression: 'body contains "$gt" or body contains "$ne" or body contains "$where" or body contains "$regex" or body contains "$in"'
+    paranoia: 1
+    tags: [api, nosql]
+
+  - id: API-JSON-ARRAY-BOMB
+    msg: "Deeply nested JSON arrays"
+    severity: HIGH
+    score: 6
+    phase: request_body
+    expression: "header:content-type contains application/json and body regex (?:\\[\\s*){15,}"
+    paranoia: 2
+    tags: [api, dos]
+
+  - id: API-PROTO-POLLUTION
+    msg: "Prototype pollution markers"
+    severity: HIGH
+    score: 8
+    phase: request_body
+    pattern: '(?:__proto__|constructor\s*[\[.]\s*["'']?prototype)'
+    targets: [body, query]
+    paranoia: 1
+    tags: [api, prototype-pollution]

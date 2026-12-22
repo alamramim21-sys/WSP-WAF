@@ -1,0 +1,10 @@
+# Self-hosted edge functions (safe expression subset)
+functions:
+  - id: block-empty-ua
+    route_prefix: /
+    expression: "{'block': len(ua) == 0, 'reason': 'edge-empty-ua'}"
+    enabled: true
+  - id: tag-api
+    route_prefix: /api/
+    expression: "{'headers': {'x-wsp-edge': 'api'}, 'challenge': False}"
+    enabled: true

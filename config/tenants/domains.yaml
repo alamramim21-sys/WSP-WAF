@@ -1,0 +1,18 @@
+domains:
+- host: demo.localhost
+  tenant_id: org_demo
+  origin_url: https://example.com
+  rulesets:
+  - core
+  - crs
+  mode: enforce
+  paranoia: 1
+  ssl_mode: auto
+  enabled: true
+  blocklist_ips: []
+  allowlist_ips: []
+  feature_flags:
+    behavioral: true
+  verified: true
+  verify_token: wsp-verify-demo
+  verify_method: dns_txt

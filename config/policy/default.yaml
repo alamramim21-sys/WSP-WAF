@@ -1,0 +1,8 @@
+# WSP PRIME v5.1 policy profile. Observe mode is recommended for rollout.
+policy_version: "v5.1-default-1"
+min_confidence: 0.85
+actions:
+  CRITICAL: block
+  HIGH: challenge
+  MEDIUM: allow
+  LOW: allow

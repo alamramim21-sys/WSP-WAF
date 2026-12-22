@@ -1,0 +1,37 @@
+# Managed Ruleset: Laravel
+rules:
+  - id: LARAVEL-TELESCOPE
+    msg: "Laravel Telescope exposed"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    expression: "uri startswith /telescope"
+    paranoia: 1
+    tags: [laravel, debug]
+
+  - id: LARAVEL-HORIZON
+    msg: "Laravel Horizon exposed"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    expression: "uri startswith /horizon"
+    paranoia: 1
+    tags: [laravel, debug]
+
+  - id: LARAVEL-DEBUG-MODE
+    msg: "Laravel debug / _ignition"
+    severity: CRITICAL
+    score: 8
+    phase: request_uri
+    expression: "uri contains /_ignition or uri contains /_debugbar"
+    paranoia: 1
+    tags: [laravel, debug, rce]
+
+  - id: LARAVEL-ENV
+    msg: "Laravel .env access attempt"
+    severity: CRITICAL
+    score: 10
+    phase: request_uri
+    expression: "uri endswith .env or uri contains /.env"
+    paranoia: 1
+    tags: [laravel, secret]

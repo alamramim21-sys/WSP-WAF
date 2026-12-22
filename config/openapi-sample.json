@@ -1,0 +1,43 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/users": {
+      "post": {
+        "parameters": [
+          {"name": "X-API-Key", "in": "header", "required": true}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "name"],
+                "properties": {
+                  "email": {"type": "string"},
+                  "name": {"type": "string"},
+                  "age": {"type": "integer"},
+                  "profile": {
+                    "type": "object",
+                    "required": ["country"],
+                    "properties": {
+                      "country": {"type": "string"},
+                      "vip": {"type": "boolean"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true}
+        ]
+      }
+    }
+  }
+}

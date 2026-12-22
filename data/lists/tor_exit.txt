@@ -1,0 +1,2 @@
+# Local Tor exit overrides (auto-fetch merges in Redis via feeds job)
+# Leave empty to rely on live Tor bulk exit list job

@@ -1,0 +1,10 @@
+# Rule exclusions to reduce false positives.
+# Match when path prefix matches AND/OR param name matches.
+exclusions:
+  # Example: allow SQL-like words in search analytics endpoint
+  - rule_id: SQLI-OR-TRUE
+    paths: ["/api/analytics", "/admin/reports"]
+    params: []
+  - rule_id: XSS-IFRAME
+    paths: ["/api/content/preview"]
+    params: ["html"]

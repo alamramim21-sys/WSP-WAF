@@ -1,0 +1,7 @@
+{
+  "signals": [
+    {"kind": "ja3", "value": "deadbeefdeadbeefdeadbeefdeadbeef", "score": 80, "source": "sample"},
+    {"kind": "uri_pattern", "value": "/wp-login.php", "score": 40, "source": "sample"},
+    {"kind": "ip_rep", "value": "203.0.113.50", "score": 70, "source": "sample"}
+  ]
+}

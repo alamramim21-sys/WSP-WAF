@@ -1,0 +1,2 @@
+# Known VPN / datacenter egress samples (documentation only)
+198.51.100.10

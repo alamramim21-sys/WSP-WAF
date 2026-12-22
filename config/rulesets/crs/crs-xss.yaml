@@ -1,0 +1,71 @@
+# CRS-style XSS rules (inspired by OWASP CRS 4.x)
+rules:
+  - id: CRS-941100
+    msg: "XSS Attack Detected via libinjection"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body, query]
+    pattern: '(?i)(?:<script[\s>]|javascript\s*:\s*(?:[\w$.]+\s*[(\[`=]|void\b|//|/\*|[;''"({\[!+~<`\-])|vbscript\s*:|expression\s*\()'
+    paranoia: 1
+    tags: [crs, xss, attack-xss]
+
+  - id: CRS-941110
+    msg: "XSS Filter - Script Tag Vector"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:<script|</script>|javascript\s*:\s*(?:[\w$.]+\s*[(\[`=]|void\b|//|/\*|[;''"({\[!+~<`\-])|(?:^|[^a-z0-9_])on(?:abort|blur|change|click|dblclick|error|focus\w*|input|key\w+|load\w*|mouse\w+|pointer\w+|reset|resize|scroll|select\w*|submit|toggle|wheel|animation\w+|transition\w+|pageshow|pagehide|popstate|hashchange|unload|auxclick|contextmenu|copy|cut|paste|drag\w*|drop|play\w*|pause|touch\w+|begin|end|start|finish)\s*=)'
+    paranoia: 1
+    tags: [crs, xss]
+
+  - id: CRS-941120
+    msg: "XSS Filter - Event Handler"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:on(?:click|load|error|mouseover|focus|blur|submit|change|input)\s*=)'
+    paranoia: 1
+    tags: [crs, xss]
+
+  - id: CRS-941130
+    msg: "XSS Filter - Attribute Vector"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:src\s*=\s*.*javascript:|href\s*=\s*.*javascript:)'
+    paranoia: 1
+    tags: [crs, xss]
+
+  - id: CRS-941140
+    msg: "XSS Filter - Style/Expression"
+    severity: MEDIUM
+    score: 3
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:expression\s*\(|behavior\s*:)'
+    paranoia: 2
+    tags: [crs, xss]
+
+  - id: CRS-941160
+    msg: "NoScript XSS - HTML Injection"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:<iframe|<object|<embed|<svg[\s>]|<math[\s>])'
+    paranoia: 1
+    tags: [crs, xss]
+
+  - id: CRS-941170
+    msg: "NoScript XSS - Encoding"
+    severity: MEDIUM
+    score: 3
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:&#x?[0-9a-f]+;){3,}'
+    paranoia: 2
+    tags: [crs, xss, encoding]

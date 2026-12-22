@@ -1,0 +1,13 @@
+{
+  "features": [
+    "bot_score",
+    "header_count",
+    "path_len",
+    "is_dc",
+    "anomaly",
+    "ua_len"
+  ],
+  "primary_model": "bot_model.json",
+  "xgb_model": "bot_xgb.json (optional, train via scripts/ml/train_bot_model.py)",
+  "approx_train_accuracy": 1.0
+}

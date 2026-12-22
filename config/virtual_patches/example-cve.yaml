@@ -1,0 +1,12 @@
+# Virtual Patches — hot-loadable CVE / zero-day rules
+# Drop new YAML files here and call POST /admin/virtual-patches/reload
+rules:
+  - id: VP-2024-EXAMPLE
+    msg: "Virtual patch — example path traversal CVE"
+    severity: CRITICAL
+    score: 10
+    phase: request_uri
+    expression: "uri contains /vulnerable-endpoint and query contains ../"
+    paranoia: 1
+    tags: [virtual-patch, cve, traversal]
+    enabled: true

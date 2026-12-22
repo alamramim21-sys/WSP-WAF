@@ -1,0 +1,48 @@
+# CRS-style Protocol / Request smuggling / Scanner rules
+rules:
+  - id: CRS-920100
+    msg: "Invalid HTTP Request Line"
+    severity: HIGH
+    score: 4
+    phase: request_headers
+    targets: [method]
+    pattern: '^(?:TRACE|TRACK|CONNECT|DEBUG)$'
+    paranoia: 1
+    tags: [crs, protocol]
+
+  - id: CRS-920270
+    msg: "Invalid character in request (null byte)"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, query]
+    pattern: '(?:\x00|%00)'
+    paranoia: 1
+    tags: [crs, protocol]
+
+  - id: CRS-913100
+    msg: "Found request header associated with security scanner"
+    severity: MEDIUM
+    score: 3
+    phase: request_headers
+    expression: "header:user-agent contains sqlmap or header:user-agent contains nikto or header:user-agent contains nmap or header:user-agent contains masscan or header:user-agent contains zgrab or header:user-agent contains gobuster"
+    paranoia: 1
+    tags: [crs, scanner]
+
+  - id: CRS-913110
+    msg: "Found request header associated with security scanner (Acunetix/Nessus/Burp)"
+    severity: MEDIUM
+    score: 3
+    phase: request_headers
+    expression: "header:user-agent contains acunetix or header:user-agent contains nessus or header:user-agent contains burp or header:user-agent contains w3af or header:user-agent contains dirbuster"
+    paranoia: 1
+    tags: [crs, scanner]
+
+  - id: CRS-920300
+    msg: "Request Missing Content-Type Header for body"
+    severity: LOW
+    score: 1
+    phase: request_headers
+    expression: "method in POST,PUT,PATCH and header:content-type not_exists"
+    paranoia: 2
+    tags: [crs, protocol]

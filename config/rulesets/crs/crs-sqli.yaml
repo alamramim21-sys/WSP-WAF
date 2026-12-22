@@ -1,0 +1,71 @@
+# CRS-style SQL Injection rules (subset inspired by OWASP CRS 4.x)
+rules:
+  - id: CRS-942100
+    msg: "SQL Injection Attack Detected via libinjection"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body, query]
+    pattern: '(?i)(?:union\s+(?:all\s+)?select|select\s+(?:\*|[\w.`]+\s*,|[\w.]+\s*\(|@@|null\b|\d|top\s+\d|distinct\b)[^;]{0,200}?\s+from\b|select\s+[\w.`]+\s+from\s+(?:\w+\.)?(?:users?|accounts?|admins?|members?|customers?|credentials?|passwords?|information_schema|mysql|sqlite_master|pg_\w+|sys\w*|dual)\b|insert\s+into\s+\w+\s*(?:\(|values|select)|delete\s+from\s+\w+|drop\s+(?:table|database)|update\s+\w+\s+set\s+\w+\s*=)'
+    paranoia: 1
+    tags: [crs, sqli, attack-sqli]
+
+  - id: CRS-942110
+    msg: "SQL Injection Attack: Common Injection Testing Detected"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    targets: [uri, body, query]
+    pattern: "(?i)(?:'\\s*or\\s*'\\d+'\\s*=\\s*'\\d+|or\\s+1\\s*=\\s*1)"
+    paranoia: 1
+    tags: [crs, sqli]
+
+  - id: CRS-942120
+    msg: "SQL Injection Attack: SQL Operator Detected"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:sleep\s*\(|benchmark\s*\(|waitfor\s+delay|pg_sleep\s*\()'
+    paranoia: 1
+    tags: [crs, sqli, time-based]
+
+  - id: CRS-942140
+    msg: "SQL Injection Attack: Common DB Names Detected"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:information_schema|sysobjects|syscolumns|mysql\.user|pg_catalog)'
+    paranoia: 1
+    tags: [crs, sqli]
+
+  - id: CRS-942160
+    msg: "Detects blind sqli tests using sleep() or benchmark()"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body, query]
+    pattern: '(?i)(?:sleep\s*\(\s*\d+|benchmark\s*\(\s*\d+)'
+    paranoia: 1
+    tags: [crs, sqli, time-based]
+
+  - id: CRS-942170
+    msg: "Detects stacked queries"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:;\s*(?:select|insert|update|delete|drop|alter|create)\b)'
+    paranoia: 1
+    tags: [crs, sqli, stacked]
+
+  - id: CRS-942190
+    msg: "Detects MSSQL code execution attempts"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:xp_cmdshell|xp_regread|sp_executesql)'
+    paranoia: 1
+    tags: [crs, sqli, mssql]

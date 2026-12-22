@@ -1,0 +1,57 @@
+# Managed Ruleset: WordPress
+# Enable with ENABLED_RULESETS=core,wordpress
+rules:
+  - id: WP-LOGIN-BRUTE
+    msg: "WordPress login endpoint probing"
+    severity: MEDIUM
+    score: 3
+    phase: request_uri
+    expression: "uri contains /wp-login.php and method eq POST"
+    paranoia: 1
+    tags: [wordpress, bruteforce]
+
+  - id: WP-XMLRPC
+    msg: "WordPress XML-RPC access"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    expression: "uri contains /xmlrpc.php"
+    paranoia: 1
+    tags: [wordpress, xmlrpc]
+
+  - id: WP-ADMIN-ACCESS
+    msg: "WordPress admin area access"
+    severity: LOW
+    score: 1
+    phase: request_uri
+    expression: "uri contains /wp-admin and method eq POST"
+    paranoia: 2
+    tags: [wordpress, admin]
+
+  - id: WP-FILE-EDIT
+    msg: "WordPress theme/plugin file editor"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    expression: "uri contains /theme-editor.php or uri contains /plugin-editor.php"
+    paranoia: 1
+    tags: [wordpress, file-edit]
+
+  - id: WP-USER-ENUM
+    msg: "WordPress author enumeration"
+    severity: MEDIUM
+    score: 3
+    phase: request_uri
+    expression: "query contains author= and query regex [0-9]+"
+    paranoia: 2
+    tags: [wordpress, enum]
+
+  - id: WP-CONFIG-BACKUP-PROBE
+    msg: "WordPress wp-config backup / copy probe"
+    severity: HIGH
+    score: 5
+    phase: request_uri
+    targets: [path, uri]
+    pattern: 'wp-config[\w.\-~]*\.(?:bak|old|orig|save|swp|swo|zip|tar|gz|php~|php\.bak|php\.save|php\.swp|php\.orig)\b|wp-config\.php[~.]'
+    paranoia: 1
+    tags: [wordpress, recon]

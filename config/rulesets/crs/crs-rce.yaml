@@ -1,0 +1,81 @@
+# CRS-style RCE / Command Injection / LFI rules
+rules:
+  - id: CRS-932100
+    msg: "Remote Command Execution: Unix Command Injection"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body, query]
+    pattern: '(?i)(?:;|\||\`|\$\(|\&\&|\|\|)\s*(?:cat|ls|id|whoami|uname|wget|curl|bash|sh|python|perl|nc|ncat|socat)\b'
+    paranoia: 1
+    tags: [crs, rce, command-injection]
+
+  - id: CRS-932110
+    msg: "Remote Command Execution: Windows Command Injection"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:;|\||\&)\s*(?:cmd\.exe|powershell|net\s+user|net\s+localgroup|ipconfig|whoami)'
+    paranoia: 1
+    tags: [crs, rce, windows]
+
+  - id: CRS-932120
+    msg: "Remote Command Execution: Unix Shell Expression"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:\$\{|\$\(|\`|<\()'
+    paranoia: 2
+    tags: [crs, rce]
+
+  - id: CRS-930100
+    msg: "Path Traversal Attack (/../)"
+    severity: CRITICAL
+    score: 5
+    phase: request_uri
+    targets: [uri, query, body]
+    pattern: '(?i)(?:\.\./|\.\.\\|%2e%2e%2f|%2e%2e/|\.%2e/|%2e\./)'
+    paranoia: 1
+    tags: [crs, lfi, traversal]
+
+  - id: CRS-930110
+    msg: "Path Traversal Attack (/../) - encoded"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, query]
+    pattern: '(?i)(?:%252e%252e%252f|%c0%ae%c0%ae/|%uff0e%uff0e/)'
+    paranoia: 1
+    tags: [crs, lfi, traversal]
+
+  - id: CRS-930120
+    msg: "OS File Access Attempt"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, query, body]
+    pattern: '(?i)(?:/etc/passwd|/etc/shadow|/proc/self|/windows/system32|/boot\.ini)'
+    paranoia: 1
+    tags: [crs, lfi]
+
+  - id: CRS-933100
+    msg: "PHP Injection Attack: PHP Open Tag Found"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [uri, body]
+    pattern: '(?i)(?:<\?php|<\?=|<\s*%\s*)'
+    paranoia: 1
+    tags: [crs, rce, php]
+
+  - id: CRS-933110
+    msg: "PHP Injection Attack: PHP Script Keywords"
+    severity: HIGH
+    score: 4
+    phase: request_uri
+    targets: [body]
+    pattern: '(?i)(?:system\s*\(|exec\s*\(|passthru\s*\(|shell_exec\s*\(|proc_open\s*\(|popen\s*\(|eval\s*\()'
+    paranoia: 1
+    tags: [crs, rce, php]
