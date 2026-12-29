@@ -1,30 +1,32 @@
+
 rules:
-  - id: JWT-ALG-NONE
-    msg: "JWT algorithm confusion — alg none"
-    severity: CRITICAL
-    score: 12
-    phase: request_headers
-    targets: [headers, body]
-    pattern: '(?i)(?:eyJ[A-Za-z0-9_-]+\.eyJ|Authorization\s*:\s*Bearer\s+\S+)(?:(?!\s).){0,80}(?:\balg\b|"alg")\s*[:=]\s*"?none"?'
-    paranoia: 1
-    tags: [jwt, auth]
-
+  # Standard base64url headers for {"alg":"none"} variants
   - id: JWT-ALG-NONE-B64
-    msg: "JWT compact token with alg none (base64 header)"
+    msg: "JWT algorithm none (compact token)"
     severity: CRITICAL
-    score: 12
-    phase: request_headers
-    targets: [headers, body, cookies]
-    pattern: 'eyJ[A-Za-z0-9_-]*[Aa][Ll][Gg][A-Za-z0-9_-]*[Nn][Oo][Nn][Ee][A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.'
+    score: 15
+    phase: request_uri
+    targets: [headers, body, cookies, uri, query]
+    pattern: 'eyJ[A-Za-z0-9_-]*hbGciOiJ(?:ub25l|Ob25l|OT05F|m9uZQ)[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.'
     paranoia: 1
     tags: [jwt, auth]
 
-  - id: JWT-EMPTY-SIG
-    msg: "JWT with empty signature segment"
-    severity: HIGH
-    score: 8
-    phase: request_headers
+  - id: JWT-ALG-NONE-JSON
+    msg: "JWT alg none in JSON/body"
+    severity: CRITICAL
+    score: 15
+    phase: request_uri
+    targets: [body, headers, uri, query]
+    pattern: '(?i)"alg"\s*:\s*"none"'
+    paranoia: 1
+    tags: [jwt, auth]
+
+  - id: JWT-EMPTY-SIGNATURE
+    msg: "JWT empty signature (alg none style)"
+    severity: CRITICAL
+    score: 12
+    phase: request_uri
     targets: [headers, body, cookies]
-    pattern: 'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.(?:\s|"|$|,|})'
-    paranoia: 2
+    pattern: 'eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.(?:["\s,}]|$)'
+    paranoia: 1
     tags: [jwt, auth]
