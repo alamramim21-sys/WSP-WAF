@@ -1,0 +1,31 @@
+# Mass Assignment / privilege flag injection
+rules:
+  - id: MASS-PRIV-BOOL-FLAGS
+    msg: "Mass assignment — privileged boolean flag (isAdmin/is_admin/admin/...)"
+    severity: HIGH
+    score: 10
+    phase: request_uri
+    targets: [body, uri, query]
+    pattern: '(?i)(?:^|[\{,&\s])(?:"|\\")?(?:is_?admin|admin|is_?verified|isverified|is_?moderator|ismoderator|is_?owner|isowner|verified|is_?staff|isstaff|is_?superuser|issuperuser)(?:"|\\")?\s*[:=]\s*(?:true|1|"1"|\\"1\\"|yes|"yes"|\\"yes\\"|on|"on")'
+    paranoia: 1
+    tags: [mass-assignment, authz]
+
+  - id: MASS-PRIV-ROLE
+    msg: "Mass assignment — elevated role value"
+    severity: HIGH
+    score: 10
+    phase: request_uri
+    targets: [body, uri, query]
+    pattern: '(?i)(?:"|\\")?role(?:"|\\")?\s*[:=]\s*(?:"|\\")?(?:admin|administrator|superuser|super_admin|super-admin|root|moderator|owner|staff)(?:"|\\")?'
+    paranoia: 1
+    tags: [mass-assignment, authz]
+
+  - id: MASS-PRIV-NESTED
+    msg: "Mass assignment — nested user/account privilege fields"
+    severity: HIGH
+    score: 8
+    phase: request_uri
+    targets: [body]
+    pattern: '(?i)(?:"|\\")?(?:user|account|profile|member)(?:"|\\")?\s*:\s*\{[^}]{0,200}(?:"|\\")?(?:is_?admin|role|is_?verified|admin)(?:"|\\")?\s*:'
+    paranoia: 1
+    tags: [mass-assignment, authz]
