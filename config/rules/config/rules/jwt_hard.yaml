@@ -1,0 +1,30 @@
+rules:
+  - id: JWT-ALG-NONE
+    msg: "JWT algorithm confusion — alg none"
+    severity: CRITICAL
+    score: 12
+    phase: request_headers
+    targets: [headers, body]
+    pattern: '(?i)(?:eyJ[A-Za-z0-9_-]+\.eyJ|Authorization\s*:\s*Bearer\s+\S+)(?:(?!\s).){0,80}(?:\balg\b|"alg")\s*[:=]\s*"?none"?'
+    paranoia: 1
+    tags: [jwt, auth]
+
+  - id: JWT-ALG-NONE-B64
+    msg: "JWT compact token with alg none (base64 header)"
+    severity: CRITICAL
+    score: 12
+    phase: request_headers
+    targets: [headers, body, cookies]
+    pattern: 'eyJ[A-Za-z0-9_-]*[Aa][Ll][Gg][A-Za-z0-9_-]*[Nn][Oo][Nn][Ee][A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.'
+    paranoia: 1
+    tags: [jwt, auth]
+
+  - id: JWT-EMPTY-SIG
+    msg: "JWT with empty signature segment"
+    severity: HIGH
+    score: 8
+    phase: request_headers
+    targets: [headers, body, cookies]
+    pattern: 'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.(?:\s|"|$|,|})'
+    paranoia: 2
+    tags: [jwt, auth]
