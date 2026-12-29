@@ -25,7 +25,7 @@ log = logging.getLogger("wsp.engine")
 _SKIP_HEADER_VALUES = {
     "host", "accept", "accept-encoding", "accept-language", "connection", "content-length",
     "content-type", "cache-control", "pragma", "upgrade-insecure-requests", "if-modified-since",
-    "if-none-match", "authorization", "origin", "te", "dnt", "range", "if-range", "upgrade",
+    "if-none-match",  "origin", "te", "dnt", "range", "if-range", "upgrade",
 }
 _ARG_TARGETS = {"uri", "body", "query", "args"}
 
