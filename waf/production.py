@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlsplit
 
+from .protection.client_ip import parse_networks
 
 _WEAK_SECRET_MARKERS = {
     "change-me",
@@ -49,6 +50,24 @@ def validate_runtime_settings(settings) -> None:
     env = str(getattr(settings, "wsp_env", "development")).strip().lower()
     if env not in {"development", "staging", "production"}:
         raise RuntimeError("WSP_ENV must be development, staging, or production")
+    try:
+        parse_networks(str(getattr(settings, "ip_allowlist_cidrs", "") or ""))
+    except ValueError as exc:
+        raise RuntimeError("IP_ALLOWLIST_CIDRS contains an invalid network") from exc
+    ban_threshold = int(getattr(settings, "auto_ban_risk_threshold", 95))
+    ban_base = int(getattr(settings, "auto_ban_base_seconds", 300))
+    ban_max = int(getattr(settings, "auto_ban_max_seconds", 86_400))
+    ban_factor = int(getattr(settings, "auto_ban_escalation_factor", 4))
+    if not 1 <= ban_threshold <= 100:
+        raise RuntimeError("AUTO_BAN_RISK_THRESHOLD must be between 1 and 100")
+    if not 1 <= ban_base <= ban_max <= 7 * 24 * 3600:
+        raise RuntimeError("automatic ban durations must satisfy 1 <= base <= max <= 7 days")
+    if not 2 <= ban_factor <= 10:
+        raise RuntimeError("AUTO_BAN_ESCALATION_FACTOR must be between 2 and 10")
+    if not 1 <= int(getattr(settings, "ban_after_violations", 5)) <= 100:
+        raise RuntimeError("BAN_AFTER_VIOLATIONS must be between 1 and 100")
+    if not 1 <= int(getattr(settings, "ban_seconds", 300)) <= 7 * 24 * 3600:
+        raise RuntimeError("BAN_SECONDS must be between 1 and 604800")
     if env != "production":
         return
 

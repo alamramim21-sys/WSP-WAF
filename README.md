@@ -36,6 +36,15 @@ policy/legacy action comparisons but never changes enforcement. Configure it wit
 `ENABLE_V5_SHADOW_POLICY=true|false`; see `docs/V5_SHADOW_MODE.md` for rollout and
 validation guidance.
 
+### Automatic temporary bans and policy replay
+
+High-risk requests blocked in enforce mode can receive escalating temporary IP
+bans. Administrator allowlists take precedence; permanent blocks require an
+administrator action. The authenticated `/admin/policy/replay` endpoint compares
+the current rules with a proposed policy using bounded, anonymized captures and
+never sends replayed traffic to the origin. Configuration, endpoint details,
+and limitations are documented in [`docs/WAF_FEATURES.md`](docs/WAF_FEATURES.md).
+
 ## Production hardening candidate
 
 This RC adds fail-fast production configuration checks and a hardened single-instance Docker Compose profile.

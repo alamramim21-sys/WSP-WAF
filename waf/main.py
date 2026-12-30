@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import ipaddress
+import html
+import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -34,7 +37,7 @@ from .protection.tls_ja3 import (
 from .protection.geoasn import GeoASN
 from .protection.goodbot import verify_good_bot
 from .protection.ml_bot import load_model, predict as ml_predict
-from .protection.ratelimit import RateLimiter, IPManager
+from .protection.ratelimit import RateLimiter, IPManager, should_auto_ban
 from .protection.reputation import Reputation
 from .protection.response_inspect import inspect_response, apply_response_patches
 from .protection.risk import compute_risk
@@ -193,6 +196,13 @@ def require_admin(request: Request) -> None:
         raise HTTPException(401, "unauthorized")
 
 
+def _request_id(request: Request) -> str:
+    supplied = request.headers.get("x-request-id", "")
+    if re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", supplied):
+        return supplied
+    return str(uuid.uuid4())
+
+
 def _allowed_methods():
     return {m.strip().upper() for m in settings.allowed_methods.split(",") if m.strip()}
 
@@ -281,6 +291,10 @@ async def admin_status(_: None = Depends(require_admin)):
             "goodbot": settings.enable_goodbot, "credential": settings.enable_credential,
             "reputation": settings.enable_reputation, "response_inspect": settings.enable_response_inspect,
             "ml_bot": settings.enable_ml_bot, "shared_intel": settings.shared_intel_opt_in,
+            "automatic_ip_bans": settings.enable_auto_ban,
+            "endpoint_rate_limit": settings.rate_limit_per_endpoint,
+            "api_key_rate_limit": settings.rate_limit_per_api_key,
+            "policy_replay": True,
         },
         "origin": settings.origin_url,
     }
@@ -309,10 +323,15 @@ async def admin_iplist(_: None = Depends(require_admin)):
     return await ip_manager.lists()
 
 
+@app.get("/admin/iplist/temporary-bans")
+async def admin_temporary_bans(limit: int = 200, _: None = Depends(require_admin)):
+    return {"items": await limiter.active_bans(limit)}
+
+
 @app.post("/admin/iplist/allow")
 async def admin_allow(request: Request, _: None = Depends(require_admin)):
     ip = (await request.json()).get("ip", "").strip()
-    ipaddress.ip_address(ip)
+    ip = str(ipaddress.ip_address(ip))
     await ip_manager.add_allow(ip)
     return {"ok": True, "ip": ip}
 
@@ -320,15 +339,17 @@ async def admin_allow(request: Request, _: None = Depends(require_admin)):
 @app.post("/admin/iplist/block")
 async def admin_block(request: Request, _: None = Depends(require_admin)):
     ip = (await request.json()).get("ip", "").strip()
-    ipaddress.ip_address(ip)
+    ip = str(ipaddress.ip_address(ip))
     await ip_manager.add_block(ip)
-    return {"ok": True, "ip": ip}
+    return {"ok": True, "ip": ip, "duration": "permanent", "administrator_approved": True}
 
 
 @app.post("/admin/iplist/remove")
 async def admin_remove(request: Request, _: None = Depends(require_admin)):
     ip = (await request.json()).get("ip", "").strip()
+    ip = str(ipaddress.ip_address(ip))
     await ip_manager.remove(ip)
+    await limiter.unban(ip)
     return {"ok": True, "ip": ip}
 
 
@@ -424,6 +445,39 @@ async def admin_policy_preview(request: Request, _: None = Depends(require_admin
                 "contributing_findings": list(result.contributing_findings)}
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(400, f"invalid_policy_preview: {str(exc)[:160]}") from exc
+
+
+@app.post("/admin/policy/replay")
+async def admin_policy_replay(request: Request, _: None = Depends(require_admin)):
+    """Compare a proposed policy against bounded anonymized captures; never proxies replay traffic."""
+    from .policy.decision import ConfigurablePolicy
+    from .policy.replay import replay_captures
+
+    raw = await request.body()
+    if len(raw) > 1_100_000:
+        raise HTTPException(413, "replay_payload_too_large")
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise ValueError("JSON object required")
+        captures = body.get("captures")
+        policy_data = body.get("policy", {})
+        if not isinstance(captures, list) or not 1 <= len(captures) <= 100:
+            raise ValueError("captures must contain 1..100 requests")
+        if not isinstance(policy_data, dict):
+            raise ValueError("policy must be an object")
+        policy = ConfigurablePolicy.from_mapping(policy_data)
+        return {
+            "ok": True,
+            "enforcing": False,
+            "backend_requests": 0,
+            "results": replay_captures(
+                get_engine(), captures, policy,
+                max_body_bytes=min(settings.max_body_bytes, 262_144),
+            ),
+        }
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(400, f"invalid_policy_replay: {str(exc)[:160]}") from exc
 
 
 @app.post("/admin/feeds/update")
@@ -551,6 +605,7 @@ async def admin_analytics(_: None = Depends(require_admin)):
         "top_ips": sorted(top_ips.items(), key=lambda x: -x[1])[:15],
         "top_rules": sorted(top_rules.items(), key=lambda x: -x[1])[:15],
         "by_country": sorted(by_country.items(), key=lambda x: -x[1])[:15],
+        "temporary_bans": await limiter.active_bans(50),
         "rulesets": get_engine().list_rulesets(),
         "total_rules": len(get_engine().rules),
     }
@@ -561,19 +616,29 @@ async def dashboard(request: Request):
     require_admin(request)
     stats = await audit.stats()
     recent = await audit.recent(20)
+    temporary_bans = await limiter.active_bans(50)
+    ban_rows = "".join(
+        f"<tr><td>{html.escape(str(item['ip']))}</td>"
+        f"<td>{int(item['remaining_seconds'])}s</td></tr>"
+        for item in temporary_bans
+    )
     rows = ""
     for d in recent:
         v = d.get("effective_verdict") or d.get("verdict")
         color = {"BLOCK": "#f87171", "CHALLENGE": "#fbbf24", "LOG": "#60a5fa", "ALLOW": "#34d399"}.get(v, "#94a3b8")
         explain = ", ".join(m.get("id", "") for m in (d.get("matches") or [])[:3]) or d.get("reason", "")
-        rid = str(d.get("request_id", ""))
+        rid = html.escape(str(d.get("request_id", "")), quote=True)
+        client = html.escape(str(d.get("client_ip", "")))
+        method_path = html.escape(f"{d.get('method', '')} {str(d.get('path', ''))[:32]}")
+        verdict = html.escape(str(v or ""))
+        why = html.escape(str(explain))
         rows += f"""<tr>
 <td style="font-family:monospace;font-size:11px">{rid[:8]}</td>
-<td>{d.get('client_ip')}</td><td>{d.get('method')} {str(d.get('path',''))[:32]}</td>
-<td style="color:{color};font-weight:600">{v}</td>
+<td>{client}</td><td>{method_path}</td>
+<td style="color:{color};font-weight:600">{verdict}</td>
 <td>{d.get('risk_score',0)}</td><td>{d.get('anomaly_score',0)}</td><td>{d.get('bot_score',0)}</td>
-<td style="font-size:11px">{explain}</td>
-<td><button onclick="fb('{rid}')" style="font-size:10px">FP</button></td></tr>"""
+<td style="font-size:11px">{why}</td>
+<td><button data-rid="{rid}" class="feedback" style="font-size:10px">FP</button></td></tr>"""
     return HTMLResponse(f"""<!DOCTYPE html><html><head><meta charset=utf-8><title>WSP PRIME</title>
 <style>
 body{{margin:0;font-family:system-ui;background:#0b1220;color:#e2e8f0}}
@@ -596,16 +661,20 @@ button{{background:#1e3a5f;color:#93c5fd;border:0;border-radius:4px;padding:2px 
 <div class="card"><div class="n">{stats.get('by_verdict',{{}}).get('BLOCK',0)}</div><div class="l">BLOCK</div></div>
 <div class="card"><div class="n">{stats.get('by_verdict',{{}}).get('CHALLENGE',0)}</div><div class="l">CHALLENGE</div></div>
 </div>
+<div class="card"><h3 style="margin-top:0">Active temporary IP bans</h3>
+<table><thead><tr><th>IP address</th><th>Expires in</th></tr></thead>
+<tbody>{ban_rows or '<tr><td colspan=2>No active temporary bans</td></tr>'}</tbody></table></div>
 <div class="card"><h3 style="margin-top:0">Decisions + FP feedback</h3>
 <table><thead><tr><th>ID</th><th>IP</th><th>Request</th><th>Verdict</th><th>Risk</th><th>Anomaly</th><th>Bot</th><th>Why</th><th></th></tr></thead>
 <tbody>{rows or '<tr><td colspan=9>No data</td></tr>'}</tbody></table></div>
 </main>
 <script>
-async function fb(rid){{
+document.querySelectorAll('.feedback').forEach(button => button.addEventListener('click', async () => {{
+  const rid = button.dataset.rid;
   await fetch('/admin/feedback',{{method:'POST',headers:{{'Content-Type':'application/json','X-Admin-Token':document.cookie}},
     body:JSON.stringify({{request_id:rid,label:'false_positive'}})}});
   alert('Feedback recorded for '+rid.slice(0,8));
-}}
+}}));
 </script>
 </body></html>""")
 
@@ -614,7 +683,7 @@ async function fb(rid){{
 async def proxy(path: str, request: Request):
     start = time.perf_counter()
     ACTIVE.inc()
-    rid = request.headers.get("x-request-id") or str(uuid.uuid4())
+    rid = _request_id(request)
     ip = client_ip(request)
     method = request.method
     query = request.url.query or ""
@@ -693,8 +762,8 @@ async def proxy(path: str, request: Request):
             return JSONResponse({"error": "blocked", "reason": structural.reason, "request_id": rid}, status_code=403)
 
         try:
-            opinion = await ip_manager.opinion(ip)
-            banned = await limiter.is_banned(ip)
+            opinion = await ip_manager.opinion(ip, settings.ip_allowlist_cidrs)
+            banned = False if opinion is True else await limiter.is_banned(ip)
         except Exception:
             if settings.redis_fail_policy == "fail_closed":
                 return JSONResponse({"error": "security_backend_unavailable"}, status_code=503)
@@ -1029,8 +1098,18 @@ async def proxy(path: str, request: Request):
                 if settings.adaptive_rate_limit:
                     base = await limiter.adaptive_limit(base, ip)
                 cnt = await limiter.count(ip)
-                pcnt = await limiter.count(f"{ip}:{_req_path(request)[:80]}")
-                if cnt > base or pcnt > settings.rate_limit_path_per_min:
+                limited = cnt > base
+                if settings.rate_limit_per_endpoint:
+                    endpoint_id = hashlib.sha256(_req_path(request).encode("utf-8")).hexdigest()[:24]
+                    pcnt = await limiter.count(f"{ip}:path:{endpoint_id}")
+                    limited = limited or pcnt > settings.rate_limit_path_per_min
+                if settings.rate_limit_per_api_key:
+                    api_key = headers.get(settings.api_key_header.lower(), "")
+                    if api_key:
+                        key_id = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+                        key_count = await limiter.count(f"api-key:{key_id}")
+                        limited = limited or key_count > settings.rate_limit_api_key_per_min
+                if limited:
                     banned_now = await limiter.record_violation(ip, settings.ban_after_violations, settings.ban_seconds)
                     verdict = "BLOCK" if banned_now else "CHALLENGE"
                     reason = "temporary-ban" if banned_now else "rate-limit"
@@ -1055,6 +1134,25 @@ async def proxy(path: str, request: Request):
                 effective = "ALLOW" if verdict != "CHALLENGE" else verdict
         # enforce: keep verdict as-is
         decision["effective_verdict"] = effective
+
+        if should_auto_ban(
+            enabled=settings.enable_auto_ban,
+            verdict=effective,
+            mode=request_mode,
+            risk_score=risk.score,
+            risk_threshold=settings.auto_ban_risk_threshold,
+            allowlisted=opinion is True,
+        ):
+            try:
+                duration = await limiter.record_attack(
+                    ip, settings.auto_ban_base_seconds, settings.auto_ban_max_seconds,
+                    settings.auto_ban_escalation_factor,
+                )
+                decision["automatic_ban_seconds"] = duration
+            except Exception as exc:
+                if settings.redis_fail_policy == "fail_closed":
+                    return JSONResponse({"error": "security_backend_unavailable"}, status_code=503)
+                log.warning("automatic_ip_ban_failed request_id=%s error=%s", rid, type(exc).__name__)
 
         if effective == "CHALLENGE" and settings.challenge_enabled:
             CHALLENGES.labels(result="issued").inc()

@@ -11,6 +11,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from ..tenant.models import DomainBinding, OrgUser, Tenant
 from ..tenant.store import get_tenant_store
+from ..protection.client_ip import resolve_client_ip
+from ..settings import settings
 from .auth import (
     hash_password, issue_token, rate_limit, resolve_token, revoke_token, verify_password,
     generate_mfa_secret, generate_recovery_codes, verify_totp, provisioning_uri,
@@ -80,7 +82,12 @@ async def _require_user(request: Request, authorization: str | None) -> dict[str
 
 
 def _client_ip(request: Request) -> str:
-    return (request.client.host if request.client else "unknown") or "unknown"
+    peer = (request.client.host if request.client else "unknown") or "unknown"
+    return resolve_client_ip(
+        peer,
+        request.headers.get("x-forwarded-for", ""),
+        settings.trusted_proxy_cidrs,
+    )
 
 
 @router.post("/auth/signup")

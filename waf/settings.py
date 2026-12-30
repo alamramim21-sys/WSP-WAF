@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     adaptive_rate_limit: bool = True
     ban_after_violations: int = 5
     ban_seconds: int = 300
+    enable_auto_ban: bool = True
+    auto_ban_risk_threshold: int = 95
+    auto_ban_base_seconds: int = 300
+    auto_ban_max_seconds: int = 86_400
+    auto_ban_escalation_factor: int = 4
+    ip_allowlist_cidrs: str = ""
 
     anomaly_threshold: int = 10
     critical_score: int = 10
@@ -106,6 +112,7 @@ class Settings(BaseSettings):
     # Advanced rate limiting
     rate_limit_per_endpoint: bool = True
     rate_limit_per_api_key: bool = False
+    rate_limit_api_key_per_min: int = 300
     api_key_header: str = "x-api-key"
 
     # Progressive challenge

@@ -4,28 +4,40 @@ from __future__ import annotations
 import ipaddress
 
 
+def parse_networks(value: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """Parse a comma-separated network list without silently ignoring bad entries."""
+    networks = []
+    for item in (value or "").split(","):
+        item = item.strip()
+        if item:
+            networks.append(ipaddress.ip_network(item, strict=False))
+    return networks
+
+
 def resolve_client_ip(peer: str, forwarded_for: str, trusted_proxy_cidrs: str) -> str:
     try:
         peer_ip = ipaddress.ip_address(peer)
     except ValueError:
         return "unknown"
 
-    trusted = []
-    for item in trusted_proxy_cidrs.split(","):
-        item = item.strip()
-        if item:
-            try:
-                trusted.append(ipaddress.ip_network(item, strict=False))
-            except ValueError:
-                continue
+    try:
+        trusted = parse_networks(trusted_proxy_cidrs)
+    except ValueError:
+        return str(peer_ip)
 
     if any(peer_ip in net for net in trusted):
         chain = []
-        for item in forwarded_for.split(","):
+        raw_items = forwarded_for.split(",")
+        if forwarded_for and any(not item.strip() for item in raw_items):
+            return str(peer_ip)
+        forwarded_items = [item.strip() for item in raw_items if item.strip()]
+        if len(forwarded_items) > 32:
+            return str(peer_ip)
+        for item in forwarded_items:
             try:
                 chain.append(ipaddress.ip_address(item.strip()))
             except ValueError:
-                continue
+                return str(peer_ip)
         chain.append(peer_ip)
         for candidate in reversed(chain):
             if not any(candidate in net for net in trusted):
@@ -39,13 +51,7 @@ def is_trusted_proxy(peer: str, trusted_proxy_cidrs: str) -> bool:
         peer_ip = ipaddress.ip_address(peer)
     except ValueError:
         return False
-    for item in (trusted_proxy_cidrs or "").split(","):
-        item = item.strip()
-        if not item:
-            continue
-        try:
-            if peer_ip in ipaddress.ip_network(item, strict=False):
-                return True
-        except ValueError:
-            continue
-    return False
+    try:
+        return any(peer_ip in net for net in parse_networks(trusted_proxy_cidrs))
+    except ValueError:
+        return False
