@@ -9,6 +9,8 @@ BOT = Histogram("wsp_bot_score", "Bot", buckets=(0, 10, 20, 30, 50, 70, 85, 100)
 RISK = Histogram("wsp_risk_score", "Risk", buckets=(0, 20, 40, 60, 80, 90, 100))
 RULE_HITS = Counter("wsp_rule_hits_total", "Rules", ["rule_id", "severity"])
 CHALLENGES = Counter("wsp_challenges_total", "Challenges", ["result"])
+DISCOVERY_OBSERVATIONS = Counter("wsp_discovery_observations_total", "Observed API requests")
+DISCOVERY_ERRORS = Counter("wsp_discovery_errors_total", "Discovery errors; core WAF processing continues")
 
 
 def metrics_payload():

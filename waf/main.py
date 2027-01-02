@@ -1,6 +1,7 @@
 """WSP PRIME v5 — Project AEGIS WAF application."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import html
 import hashlib
@@ -21,7 +22,8 @@ from . import __version__
 from .engine.rules import init_engine, get_engine
 from .observability.audit import AuditLog
 from .observability.metrics import (
-    REQUESTS, LATENCY, UPSTREAM, ACTIVE, ANOMALY, BOT, RISK, RULE_HITS, CHALLENGES, metrics_payload,
+    REQUESTS, LATENCY, UPSTREAM, ACTIVE, ANOMALY, BOT, RISK, RULE_HITS, CHALLENGES,
+    DISCOVERY_OBSERVATIONS, DISCOVERY_ERRORS, metrics_payload,
 )
 from .parsers.body import parse_body
 from .protection.bot import score_bot, check_honeypot
@@ -61,6 +63,9 @@ from .zerotrust.identity import verify_spiffe_header, verify_device_posture
 from .edge.functions import get_edge_runtime, EdgeRuntime
 from .crypto.pq import probe as pq_probe
 from .protection.intel.shared import SharedIntel
+from .discovery import DiscoveryService
+from .discovery.memory_store import MemoryDiscoveryStore
+from .discovery.redis_store import RedisDiscoveryStore
 
 handler = logging.StreamHandler()
 handler.setFormatter(jsonlogger.JsonFormatter(
@@ -75,6 +80,7 @@ log = logging.getLogger("wsp-prime")
 
 limiter = ip_manager = audit = challenge_mgr = http_client = None
 shared_intel = None
+discovery_service = None
 geoasn = session_tracker = cred_guard = reputation = None
 _redis = None
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -84,7 +90,7 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global limiter, ip_manager, audit, challenge_mgr, http_client
-    global geoasn, session_tracker, cred_guard, reputation, _redis, shared_intel
+    global geoasn, session_tracker, cred_guard, reputation, _redis, shared_intel, discovery_service
     validate_runtime_settings(settings)
     _rulesets = [x.strip() for x in settings.enabled_rulesets.split(",") if x.strip()]
     init_engine(
@@ -99,6 +105,19 @@ async def lifespan(app: FastAPI):
     limiter = RateLimiter(_redis)
     ip_manager = IPManager(_redis)
     audit = AuditLog(_redis, settings.audit_ttl_seconds)
+    discovery_fallback = MemoryDiscoveryStore(
+        settings.discovery_ttl_sec, settings.discovery_max_endpoints_per_host,
+    )
+    discovery_primary = (
+        RedisDiscoveryStore(
+            _redis, settings.discovery_ttl_sec, settings.discovery_max_endpoints_per_host,
+        )
+        if settings.redis_url else discovery_fallback
+    )
+    discovery_service = DiscoveryService(
+        discovery_primary, discovery_fallback, enabled=settings.discovery_enabled,
+    )
+    app.state.discovery_service = discovery_service
     challenge_mgr = ChallengeManager(
         _redis, settings.admin_token or secrets.token_hex(16),
         settings.challenge_difficulty, settings.challenge_ttl_seconds,
@@ -295,6 +314,7 @@ async def admin_status(_: None = Depends(require_admin)):
             "endpoint_rate_limit": settings.rate_limit_per_endpoint,
             "api_key_rate_limit": settings.rate_limit_per_api_key,
             "policy_replay": True,
+            "api_discovery": settings.discovery_enabled,
         },
         "origin": settings.origin_url,
     }
@@ -712,6 +732,20 @@ async def proxy(path: str, request: Request):
     if binding:
         decision["tenant_id"] = binding.tenant_id
         decision["domain"] = binding.host
+    discovery_meta = None
+    if (
+        settings.discovery_enabled
+        and binding
+        and binding.enabled
+        and getattr(binding, "verified", False)
+        and (binding.feature_flags or {}).get("api_discovery", True)
+    ):
+        discovery_meta = {
+            "host": binding.host,
+            "method": method,
+            "path": _req_path(request),
+            "content_type": headers.get("content-type", ""),
+        }
 
     try:
         # Tenant IP blocklist — early
@@ -784,7 +818,11 @@ async def proxy(path: str, request: Request):
             if gb.verified:
                 decision.update(verdict="ALLOW", reason="good-bot-verified", risk_score=0, good_bot=gb.candidate)
                 # still proxy
-                return await _forward(request, path, query, body, headers, rid, ip, decision, start, eng_verdict="ALLOW", origin_override=origin_override)
+                return await _forward(
+                    request, path, query, body, headers, rid, ip, decision, start,
+                    eng_verdict="ALLOW", origin_override=origin_override,
+                    discovery_meta=discovery_meta,
+                )
 
         ct = headers.get("content-type", headers.get("Content-Type", ""))
         parsed = parse_body(ct, body, settings.max_upload_bytes) if settings.enable_body_parsing else None
@@ -1178,13 +1216,21 @@ async def proxy(path: str, request: Request):
                 )
             except Exception:
                 pass
-        return await _forward(request, path, query, body, headers, rid, ip, decision, start, eng_verdict=verdict, origin_override=origin_override)
+        return await _forward(
+            request, path, query, body, headers, rid, ip, decision, start,
+            eng_verdict=verdict, origin_override=origin_override,
+            discovery_meta=discovery_meta,
+        )
 
     finally:
         ACTIVE.dec()
 
 
-async def _forward(request, path, query, body, headers, rid, ip, decision, start, eng_verdict="ALLOW", origin_override: str | None = None):
+async def _forward(
+    request, path, query, body, headers, rid, ip, decision, start,
+    eng_verdict="ALLOW", origin_override: str | None = None,
+    discovery_meta: dict | None = None,
+):
     base = (origin_override or settings.origin_url).rstrip("/")
     # Re-check origin at forward time (mitigate DNS rebinding)
     if origin_override:
@@ -1224,8 +1270,23 @@ async def _forward(request, path, query, body, headers, rid, ip, decision, start
     rh["x-wsp-verdict"] = eng_verdict
     rh["x-wsp-risk"] = str(decision.get("risk_score", 0))
     decision["upstream_status"] = up.status_code
+    if discovery_meta and discovery_service is not None:
+        try:
+            asyncio.create_task(_observe_discovery(discovery_meta, up.status_code))
+        except Exception as exc:
+            DISCOVERY_ERRORS.inc()
+            log.warning("discovery scheduling failed (%s)", type(exc).__name__)
     await _finish(decision, start)
     return Response(content=up.content, status_code=up.status_code, headers=rh)
+
+
+async def _observe_discovery(request_meta: dict, status_code: int) -> None:
+    try:
+        await discovery_service.observe(request_meta, {"status_code": status_code})
+        DISCOVERY_OBSERVATIONS.inc()
+    except Exception as exc:
+        DISCOVERY_ERRORS.inc()
+        log.warning("discovery observation failed (%s)", type(exc).__name__)
 
 
 async def _finish(decision: dict, start: float) -> None:

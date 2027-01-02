@@ -312,6 +312,53 @@ async def list_domains(request: Request, authorization: str | None = Header(defa
     return {"domains": items}
 
 
+@router.get("/domains/{host}/discovery/endpoints")
+async def discovery_endpoints(
+    host: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """List endpoint inventory only for a domain owned by the authenticated organization."""
+    user = await _require_user(request, authorization)
+    host = _vhost(host)
+    binding = get_tenant_store().domains.get(host)
+    if not binding or binding.tenant_id != user["org_id"]:
+        raise HTTPException(404, "not found")
+    service = getattr(request.app.state, "discovery_service", None)
+    if service is None:
+        raise HTTPException(503, "discovery_unavailable")
+    enabled = bool(getattr(settings, "discovery_enabled", False)) and (
+        (binding.feature_flags or {}).get("api_discovery", True)
+    )
+    return {
+        "host": host,
+        "enabled": enabled,
+        "endpoints": await service.list_endpoints(host),
+    }
+
+
+@router.get("/domains/{host}/discovery/summary")
+async def discovery_summary(
+    host: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Return bounded aggregate counts for an organization-owned domain."""
+    user = await _require_user(request, authorization)
+    host = _vhost(host)
+    binding = get_tenant_store().domains.get(host)
+    if not binding or binding.tenant_id != user["org_id"]:
+        raise HTTPException(404, "not found")
+    service = getattr(request.app.state, "discovery_service", None)
+    if service is None:
+        raise HTTPException(503, "discovery_unavailable")
+    summary = await service.summary(host)
+    summary["enabled"] = bool(getattr(settings, "discovery_enabled", False)) and (
+        (binding.feature_flags or {}).get("api_discovery", True)
+    )
+    return summary
+
+
 @router.post("/domains")
 async def add_domain(request: Request, authorization: str | None = Header(default=None)):
     u = await _require_user(request, authorization)

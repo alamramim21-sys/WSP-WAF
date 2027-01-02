@@ -50,6 +50,10 @@ def validate_runtime_settings(settings) -> None:
     env = str(getattr(settings, "wsp_env", "development")).strip().lower()
     if env not in {"development", "staging", "production"}:
         raise RuntimeError("WSP_ENV must be development, staging, or production")
+    if not 60 <= int(getattr(settings, "discovery_ttl_sec", 604_800)) <= 365 * 24 * 3600:
+        raise RuntimeError("DISCOVERY_TTL_SEC must be between 60 and 31536000")
+    if not 1 <= int(getattr(settings, "discovery_max_endpoints_per_host", 500)) <= 100_000:
+        raise RuntimeError("DISCOVERY_MAX_ENDPOINTS_PER_HOST must be between 1 and 100000")
     try:
         parse_networks(str(getattr(settings, "ip_allowlist_cidrs", "") or ""))
     except ValueError as exc:

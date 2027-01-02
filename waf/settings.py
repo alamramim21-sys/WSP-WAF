@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     max_param_count: int = 200
     max_upload_bytes: int = 10_485_760
 
+    discovery_enabled: bool = False
+    discovery_ttl_sec: int = 604_800
+    discovery_max_endpoints_per_host: int = 500
+
     rate_limit_per_min: int = 120
     rate_limit_path_per_min: int = 60
     adaptive_rate_limit: bool = True
