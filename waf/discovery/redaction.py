@@ -28,12 +28,15 @@ def redact_metadata(metadata: dict) -> dict[str, str]:
     if not path_template.startswith("/") or len(path_template) > 2048:
         path_template = "/"
     content_type = safe_content_type(metadata.get("content_type"))
-    return {
+    safe = {
         "host": str(metadata.get("host") or "").lower()[:253],
         "method": method,
         "path_template": path_template,
         "content_type": content_type,
     }
+    if "tenant_id" in metadata:
+        safe["tenant_id"] = str(metadata.get("tenant_id") or "")
+    return safe
 
 
 def redact_fields(values: dict) -> dict[str, str]:

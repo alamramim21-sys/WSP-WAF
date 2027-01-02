@@ -17,12 +17,9 @@ local function table_size(t)
     return n
 end
 local existing = redis.call('GET', KEYS[2])
-local method_count = redis.call('SCARD', KEYS[3])
 local is_new = existing == false
-local new_method = false
-if not is_new and method_count > 0 and redis.call('SISMEMBER', KEYS[3], ARGV[2]) == 0 then
-    new_method = true
-end
+local method_count = redis.call('SCARD', KEYS[3])
+local new_method = method_count > 0 and redis.call('SISMEMBER', KEYS[3], ARGV[2]) == 0
 local item
 if existing then
     item = cjson.decode(existing)
@@ -69,8 +66,9 @@ class RedisDiscoveryStore:
         self.max_endpoints_per_host = max(1, int(max_endpoints_per_host))
 
     @staticmethod
-    def _host_id(host: str) -> str:
-        return hashlib.sha256(host.lower().encode("utf-8")).hexdigest()
+    def _host_id(host: str, tenant_id: str = "") -> str:
+        raw = "\0".join((str(tenant_id or ""), host.lower()))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _endpoint_id(key: EndpointKey) -> str:
@@ -82,7 +80,8 @@ class RedisDiscoveryStore:
             return {"new_endpoint": False, "new_method_on_known_path": False}
         timestamp = int(time.time()) if now is None else int(now)
         key = EndpointKey(safe["host"], safe["method"], safe["path_template"])
-        host_id = self._host_id(key.host)
+        tenant_id = safe.get("tenant_id", "")
+        host_id = self._host_id(key.host, tenant_id)
         endpoint_id = self._endpoint_id(key)
         path_id = hashlib.sha256(key.path_template.encode("utf-8")).hexdigest()
         base = f"wsp:discovery:{host_id}:"
@@ -111,9 +110,9 @@ class RedisDiscoveryStore:
             "new_method_on_known_path": bool(int(result[1])),
         }
 
-    async def list_endpoints(self, host: str) -> list[dict[str, Any]]:
+    async def list_endpoints(self, host: str, tenant_id: str = "") -> list[dict[str, Any]]:
         normalized_host = host.lower()
-        base = f"wsp:discovery:{self._host_id(normalized_host)}:"
+        base = f"wsp:discovery:{self._host_id(normalized_host, tenant_id)}:"
         endpoint_ids = await self.redis.zrevrange(base + "endpoints", 0, self.max_endpoints_per_host - 1)
         if not endpoint_ids:
             return []
@@ -126,4 +125,9 @@ class RedisDiscoveryStore:
             item = EndpointStats.from_dict(json.loads(raw))
             if item.key.host == normalized_host:
                 results.append(item.as_dict())
+        missing = [
+            endpoint_id for endpoint_id, raw in zip(endpoint_ids, values) if not raw
+        ]
+        if missing:
+            await self.redis.zrem(base + "endpoints", *missing)
         return results

@@ -23,7 +23,8 @@ from .engine.rules import init_engine, get_engine
 from .observability.audit import AuditLog
 from .observability.metrics import (
     REQUESTS, LATENCY, UPSTREAM, ACTIVE, ANOMALY, BOT, RISK, RULE_HITS, CHALLENGES,
-    DISCOVERY_OBSERVATIONS, DISCOVERY_ERRORS, metrics_payload,
+    DISCOVERY_OBSERVATIONS, DISCOVERY_ERRORS, DISCOVERY_FALLBACKS, DISCOVERY_DROPPED,
+    metrics_payload,
 )
 from .parsers.body import parse_body
 from .protection.bot import score_bot, check_honeypot
@@ -83,6 +84,8 @@ shared_intel = None
 discovery_service = None
 geoasn = session_tracker = cred_guard = reputation = None
 _redis = None
+_DISCOVERY_MAX_PENDING = 256
+_discovery_tasks: set[asyncio.Task] = set()
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
        "te", "trailers", "transfer-encoding", "upgrade", "host"}
 
@@ -116,6 +119,7 @@ async def lifespan(app: FastAPI):
     )
     discovery_service = DiscoveryService(
         discovery_primary, discovery_fallback, enabled=settings.discovery_enabled,
+        on_error=DISCOVERY_ERRORS.inc, on_fallback=DISCOVERY_FALLBACKS.inc,
     )
     app.state.discovery_service = discovery_service
     challenge_mgr = ChallengeManager(
@@ -160,6 +164,12 @@ async def lifespan(app: FastAPI):
         log.warning("edge/pq init: %s", _exc)
     log.info("WSP PRIME %s mode=%s rules=%d", __version__, settings.mode, len(get_engine().rules))
     yield
+    if _discovery_tasks:
+        _, pending = await asyncio.wait(tuple(_discovery_tasks), timeout=0.5)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
     await http_client.aclose()
     await _redis.aclose()
 
@@ -742,6 +752,7 @@ async def proxy(path: str, request: Request):
     ):
         discovery_meta = {
             "host": binding.host,
+            "tenant_id": binding.tenant_id,
             "method": method,
             "path": _req_path(request),
             "content_type": headers.get("content-type", ""),
@@ -1271,11 +1282,7 @@ async def _forward(
     rh["x-wsp-risk"] = str(decision.get("risk_score", 0))
     decision["upstream_status"] = up.status_code
     if discovery_meta and discovery_service is not None:
-        try:
-            asyncio.create_task(_observe_discovery(discovery_meta, up.status_code))
-        except Exception as exc:
-            DISCOVERY_ERRORS.inc()
-            log.warning("discovery scheduling failed (%s)", type(exc).__name__)
+        _schedule_discovery(discovery_meta, up.status_code)
     await _finish(decision, start)
     return Response(content=up.content, status_code=up.status_code, headers=rh)
 
@@ -1287,6 +1294,20 @@ async def _observe_discovery(request_meta: dict, status_code: int) -> None:
     except Exception as exc:
         DISCOVERY_ERRORS.inc()
         log.warning("discovery observation failed (%s)", type(exc).__name__)
+
+
+def _schedule_discovery(request_meta: dict, status_code: int) -> None:
+    if len(_discovery_tasks) >= _DISCOVERY_MAX_PENDING:
+        DISCOVERY_DROPPED.inc()
+        return
+    try:
+        task = asyncio.create_task(_observe_discovery(request_meta, status_code))
+    except Exception as exc:
+        DISCOVERY_ERRORS.inc()
+        log.warning("discovery scheduling failed (%s)", type(exc).__name__)
+        return
+    _discovery_tasks.add(task)
+    task.add_done_callback(_discovery_tasks.discard)
 
 
 async def _finish(decision: dict, start: float) -> None:

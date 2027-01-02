@@ -10,9 +10,16 @@ _HEX_ID = re.compile(r"^(?:0x)?[0-9a-f]{16,}$", re.I)
 _PHONE = re.compile(r"^\+?[0-9][0-9(). -]{6,}[0-9]$")
 _EMAIL = re.compile(r"^[^/@\s]+@[^/@\s]+\.[^/@\s]+$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,}$")
+_SHORT_TOKEN = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_-]{6,}$")
 _DYNAMIC_PARENTS = {
     "account", "accounts", "customer", "customers", "order", "orders",
     "user", "users", "session", "sessions", "tenant", "tenants",
+}
+_SENSITIVE_PARENTS = {
+    "auth", "authorization", "code", "codes", "confirm", "confirmation",
+    "invite", "invitation", "invitations", "key", "keys", "link", "links",
+    "magic", "password", "passwords", "recovery", "reset", "resets",
+    "secret", "secrets", "share", "token", "tokens", "verification", "verify",
 }
 
 
@@ -46,7 +53,15 @@ def normalize_path(path: str, *, max_length: int = 2048) -> str:
     for index, segment in enumerate(segments):
         if not segment:
             normalized.append("")
-        elif len(segment) > 128 or _is_identifier(segment):
+        elif (
+            len(segment) > 128
+            or _is_identifier(segment)
+            or _SHORT_TOKEN.fullmatch(segment)
+            or (
+                index
+                and segments[index - 1].lower() in _SENSITIVE_PARENTS
+            )
+        ):
             normalized.append("{id}")
         elif index and segments[index - 1].lower() in _DYNAMIC_PARENTS:
             normalized.append("{id}")

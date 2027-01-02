@@ -11,6 +11,8 @@ RULE_HITS = Counter("wsp_rule_hits_total", "Rules", ["rule_id", "severity"])
 CHALLENGES = Counter("wsp_challenges_total", "Challenges", ["result"])
 DISCOVERY_OBSERVATIONS = Counter("wsp_discovery_observations_total", "Observed API requests")
 DISCOVERY_ERRORS = Counter("wsp_discovery_errors_total", "Discovery errors; core WAF processing continues")
+DISCOVERY_FALLBACKS = Counter("wsp_discovery_fallback_observations_total", "Observations stored in process-local fallback")
+DISCOVERY_DROPPED = Counter("wsp_discovery_dropped_total", "Discovery observations skipped when the background queue is full")
 
 
 def metrics_payload():

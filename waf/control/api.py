@@ -322,7 +322,11 @@ async def discovery_endpoints(
     user = await _require_user(request, authorization)
     host = _vhost(host)
     binding = get_tenant_store().domains.get(host)
-    if not binding or binding.tenant_id != user["org_id"]:
+    if (
+        not binding
+        or binding.tenant_id != user["org_id"]
+        or not binding.verified
+    ):
         raise HTTPException(404, "not found")
     service = getattr(request.app.state, "discovery_service", None)
     if service is None:
@@ -333,7 +337,7 @@ async def discovery_endpoints(
     return {
         "host": host,
         "enabled": enabled,
-        "endpoints": await service.list_endpoints(host),
+        "endpoints": await service.list_endpoints(host, user["org_id"]),
     }
 
 
@@ -347,12 +351,16 @@ async def discovery_summary(
     user = await _require_user(request, authorization)
     host = _vhost(host)
     binding = get_tenant_store().domains.get(host)
-    if not binding or binding.tenant_id != user["org_id"]:
+    if (
+        not binding
+        or binding.tenant_id != user["org_id"]
+        or not binding.verified
+    ):
         raise HTTPException(404, "not found")
     service = getattr(request.app.state, "discovery_service", None)
     if service is None:
         raise HTTPException(503, "discovery_unavailable")
-    summary = await service.summary(host)
+    summary = await service.summary(host, user["org_id"])
     summary["enabled"] = bool(getattr(settings, "discovery_enabled", False)) and (
         (binding.feature_flags or {}).get("api_discovery", True)
     )
